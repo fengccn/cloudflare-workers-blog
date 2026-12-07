@@ -815,7 +815,9 @@ window.addEventListener('load', () => {
                 infoDiv.className = 'img-exif-info';
                 infoDiv.innerText = cleanText;
 
-                originalImg.parentNode.insertBefore(infoDiv, originalImg.nextSibling);
+                // 图片常被主题包进灯箱链接 <a>，EXIF 要插到链接外层，避免被链接盒子裁掉或点击误开灯箱
+                const host = originalImg.closest('a') || originalImg;
+                host.parentNode.insertBefore(infoDiv, host.nextSibling);
             })
             .catch(() => {});
     }
@@ -938,4 +940,3 @@ document.addEventListener("DOMContentLoaded", function () {
 	</body>
 	
 </html>
-<!-- （注：内容由AI生成） -->
