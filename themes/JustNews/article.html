@@ -729,6 +729,52 @@ window.addEventListener('load', () => {
         if (img.complete) { readExif(img); } else { img.addEventListener('load', () => readExif(img)); }
     });
 
+    // 统一把 ExifReader 的取值转成数字：
+    // 兼容 [分子,分母] 有理数、纯数字、以及 "168,100" / "168/100" 这类字符串
+    function numOf(tag) {
+        if (!tag) return null;
+        const toNum = (x) => {
+            if (typeof x === 'number') return isFinite(x) ? x : null;
+            if (typeof x === 'string') {
+                const s = x.trim();
+                if (s.includes('/')) {
+                    const p = s.split('/').map(Number);
+                    return (isFinite(p[0]) && isFinite(p[1]) && p[1]) ? p[0] / p[1] : null;
+                }
+                if (s.includes(',')) {
+                    const p = s.split(',').map(Number);
+                    return (isFinite(p[0]) && isFinite(p[1]) && p[1]) ? p[0] / p[1] : null;
+                }
+                const n = Number(s.replace(/[^\d.\-]/g, ''));
+                return isFinite(n) ? n : null;
+            }
+            return null;
+        };
+        const v = tag.value;
+        if (Array.isArray(v)) {
+            if (v.length === 2 && typeof v[0] === 'number' && typeof v[1] === 'number') {
+                return v[1] ? v[0] / v[1] : v[0];
+            }
+            return toNum(v[0]);
+        }
+        const n = toNum(v);
+        if (n !== null) return n;
+        return toNum(tag.description);
+    }
+
+    // 数字转字符串，去掉多余的 0
+    function fmt(n, digits) {
+        if (n === null || !isFinite(n)) return '';
+        return String(parseFloat(n.toFixed(digits)));
+    }
+
+    // 快门：>=1 秒用 "2s"，<1 秒用 "1/392s"
+    function fmtShutter(n) {
+        if (n === null || !isFinite(n) || n <= 0) return '';
+        if (n >= 1) return fmt(n, 1) + 's';
+        return '1/' + Math.round(1 / n) + 's';
+    }
+
     function readExif(originalImg) {
         if (originalImg.dataset.exifProcessed) return;
         originalImg.dataset.exifProcessed = "true";
@@ -741,17 +787,26 @@ window.addEventListener('load', () => {
             .then(arrayBuffer => {
                 const tags = ExifReader.load(arrayBuffer);
                 const model = tags['Model']?.description || tags['Make']?.description;
-                const fNumber = tags['FNumber']?.description;
-                const exposureTime = tags['ExposureTime']?.description;
-                const iso = tags['ISOSpeedRatings']?.description;
-                const focalLength = tags['FocalLength']?.description;
+
+                const fNumber      = numOf(tags['FNumber']);
+                const exposureTime = numOf(tags['ExposureTime']);
+                const iso          = numOf(tags['ISOSpeedRatings'] ?? tags['PhotographicSensitivity']);
+                const focalLength  = numOf(tags['FocalLength']);
+                const focal35      = numOf(tags['FocalLengthIn35mmFilm']);
 
                 if (!model) return;
 
-                // 修正部分参数可能自带 f/ 的标准 ƒ/ 格式
-                const fixedFNumber = fNumber ? (fNumber.startsWith('f/') ? fNumber : 'ƒ/' + fNumber) : '';
-                const infoText = `📷 ${model} · ${fixedFNumber} · ${exposureTime ? exposureTime + 's' : ''} · ISO ${iso || ''} · ${focalLength || ''}`;
-                let cleanText = infoText.replace(/··+/g, '·').replace(/\s+/g, ' ').trim();
+                const parts = ['📷 ' + model];
+                if (fNumber !== null) parts.push('ƒ/' + fmt(fNumber, 2));
+                if (exposureTime !== null) parts.push(fmtShutter(exposureTime));
+                if (iso !== null) parts.push('ISO ' + fmt(iso, 0));
+                if (focalLength !== null) {
+                    let fl = fmt(focalLength, 1) + 'mm';
+                    if (focal35 !== null && focal35 > 0) fl += '（等效 ' + fmt(focal35, 0) + 'mm）';
+                    parts.push(fl);
+                }
+
+                let cleanText = parts.join(' · ').replace(/\s+/g, ' ').trim();
 
                 // 纯文本拼接提示语
                 cleanText += "   (部分手动镜头无法保存焦距、光圈参数，exif参数仅供参考。）";
@@ -759,7 +814,7 @@ window.addEventListener('load', () => {
                 const infoDiv = document.createElement('div');
                 infoDiv.className = 'img-exif-info';
                 infoDiv.innerText = cleanText;
-                
+
                 originalImg.parentNode.insertBefore(infoDiv, originalImg.nextSibling);
             })
             .catch(() => {});
@@ -883,3 +938,4 @@ document.addEventListener("DOMContentLoaded", function () {
 	</body>
 	
 </html>
+<!-- （注：内容由AI生成） -->
